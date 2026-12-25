@@ -87,6 +87,8 @@ mpos.wait_for_render(iterations=35)
 g = a.game
 assert g.state == READY and a.timer is not None
 assert lv.screen_active() == a.screen
+assert a.version.get_text() == "v" + mpos.AppManager.get(APP).version
+assert not a.version.has_flag(lv.obj.FLAG.HIDDEN)
 assert gestures.system_gestures_enabled
 assert gestures.back_rect.has_flag(lv.obj.FLAG.CLICKABLE)
 assert gestures.top_rect.has_flag(lv.obj.FLAG.CLICKABLE)
@@ -157,6 +159,7 @@ else:
     before_x = g.gates[0][0]
     click(w // 2, round(104 * h / 160))
     assert g.state == FLYING and a.button.name is None
+    assert a.version.has_flag(lv.obj.FLAG.HIDDEN)
     mpos.wait_for_render(iterations=6)
     assert g.elapsed > 0 and g.y < before_y and g.gates[0][0] < before_x
     print("TAKEOFF OK", w // 2, round(104 * h / 160), g.elapsed)

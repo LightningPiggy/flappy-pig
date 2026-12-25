@@ -172,6 +172,17 @@ class FlyingPig(Activity):
         self.badge = Sprite(self)
         self.record = Sprite(self)
         self.high = Number(self)
+        from mpos import AppManager
+        version = self.version = lv.label(self.screen)
+        version.set_text("v" + AppManager.get(APP).version)
+        version.set_style_text_font(lv.font_montserrat_20 if self.H >= 400 else lv.font_montserrat_14, 0)
+        version.set_style_text_color(lv.color_hex(0xFFF9E6), 0)
+        version.set_style_bg_color(lv.color_hex(0x321732), 0)
+        version.set_style_bg_opa(220, 0)
+        version.set_style_pad_hor(5, 0)
+        version.set_style_radius(4, 0)
+        version.align(lv.ALIGN.BOTTOM_MID, 0, -max(2, self.H // 65))
+        version.remove_flag(lv.obj.FLAG.CLICKABLE)
         # Keep touch handling independent of the driver reporting pointer
         # coordinates. The field covers the entire play and retry buttons.
         self.field = self.target(0, 0, self.W, self.H, self.press)
@@ -368,6 +379,7 @@ class FlyingPig(Activity):
         g, mid = self.game, self.mid
         state = g.state
         self.bonus.hide()
+        self.version.add_flag(lv.obj.FLAG.HIDDEN)
         self.points.hide()
         self.gaps.hide()
         self.gap_count.show()
@@ -391,6 +403,7 @@ class FlyingPig(Activity):
         if state == FLYING:
             return
         if state == READY:
+            self.version.remove_flag(lv.obj.FLAG.HIDDEN)
             self.title.at("title", mid, 34, min(1.40, (self.width - 18) / 132))
             self.button.at("play", mid, 104, 1.15)
         else:

@@ -12,7 +12,7 @@ Tap to flap through an orchard of apple crates. Clear a gap for one point and ca
 
 ## Title screen
 
-After the Lightning Piggy wordmark, the title screen shows your best score. Tap the speaker to change the sound or **×** to leave before starting.
+After the Lightning Piggy wordmark, the title screen shows your best score and the installed version. Tap the speaker to change the sound or **×** to leave before starting.
 
 | 800 × 480 | 240 × 320 |
 | --- | --- |
@@ -30,7 +30,7 @@ The game works offline. A new best score is saved locally when a run ends. Pausi
 
 ## Install
 
-[Flappy-Pig.mpk](Flappy-Pig.mpk) version 1.1.3 targets MicroPythonOS 0.25.0. Upgrades keep the same app ID, saved best score and sound setting. On a connected development board with mpremote, the commands below replace the previous game installation and restart the board.
+[Flappy-Pig.mpk](Flappy-Pig.mpk) version 1.1.4 targets MicroPythonOS 0.25.0. Upgrades keep the same app ID, saved best score and sound setting. On a connected development board with mpremote, the commands below replace the previous game installation and restart the board.
 
 ```sh
 mpremote resume fs cp Flappy-Pig.mpk :Flappy-Pig.mpk
@@ -49,7 +49,7 @@ python3 scripts/emulate.py /path/to/desktop-runtime
 
 The last command needs FFmpeg and a Linux runtime containing `internal_filesystem/` and `lvgl_micropython/build/lvgl_micropy_unix`. It installs the MPK in a fresh temporary copy, taps the centre of **TAP TO FLY**, verifies that the pig rises and the gates move, tests both edge gestures and the pause and exit controls, replays a 26-point run, and checks the best score and mute setting after relaunch. Tests use an in-memory display and a dummy audio output. They check music looping, sound events, muting, retry and an unavailable output. The harness stops each interactive emulator after its verification marker because this build crashes on standalone interpreter exit even for a print-only script.
 
-[Emulator captures](docs/) cover 320 × 240, 240 × 320, 800 × 480, 480 × 320, 320 × 170 and 240 × 240. An earlier USB check on an 800 × 480 ESP32-P4 running MicroPythonOS 0.25.0 verified installation, launch, simulated touch input and non-silent PCM with the amplifier enabled. Version 1.1.3 preloads its score graphics and uses native-size backgrounds and crates on 240 × 320, 320 × 240 and 800 × 480 when memory allows. The emulator does not measure physical touch accuracy, speaker quality or sustained on-device frame rates.
+[Emulator captures](docs/) cover 320 × 240, 240 × 320, 800 × 480, 480 × 320, 320 × 170 and 240 × 240. An earlier USB check on an 800 × 480 ESP32-P4 running MicroPythonOS 0.25.0 verified installation, launch, simulated touch input and non-silent PCM with the amplifier enabled. Version 1.1.4 preloads its score graphics and uses native-size backgrounds and crates on 240 × 320, 320 × 240 and 800 × 480 when memory allows. The emulator does not measure physical touch accuracy, speaker quality or sustained on-device frame rates.
 
 ## Credits and security
 
