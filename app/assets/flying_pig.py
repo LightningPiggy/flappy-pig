@@ -8,7 +8,7 @@ import time
 import lvgl as lv
 from mpos import Activity, SharedPreferences
 from mpos.ui import topmenu
-from orchard import Flight, FLYING, READY, PAUSED, OVER
+from orchard import HOVER_AT, Flight, FLYING, READY, PAUSED, OVER
 from flight_audio import GameAudio
 
 APP = "com.lightningpiggy.flyingpig"
@@ -140,12 +140,16 @@ class FlyingPig(Activity):
         self.screen.set_style_border_width(0, 0)
         self.screen.remove_flag(lv.obj.FLAG.SCROLLABLE)
         self.sky = Sprite(self)
+        self.sky_overlay = Sprite(self)
         self.sky_phase = None
+        self.start_audio = False
         for width in (128, 164, 218, 272, 310):
             self.sky_width = width
             if self.width <= width:
                 break
         self.prepare_scene()
+        self.skies = [self.sky_prefix + str(i) for i in range(3)
+                      if self.sky_prefix + str(i) in self.art.cache]
         self.obstacles = [(Sprite(self), Sprite(self), Sprite(self)) for _ in self.game.gates]
         self.sparkles = [Sprite(self) for _ in range(3)]
         self.pig = Sprite(self)
@@ -185,7 +189,20 @@ class FlyingPig(Activity):
         version.remove_flag(lv.obj.FLAG.CLICKABLE)
         # Keep touch handling independent of the driver reporting pointer
         # coordinates. The field covers the entire play and retry buttons.
+        self.hint = lv.label(self.screen)
+        self.hint.set_text("TAP OR HOLD TO KEEP FLYING" if self.W >= 280 else "TAP OR HOLD TO FLY")
+        self.hint.set_style_text_font(lv.font_montserrat_24 if self.H >= 400 else lv.font_montserrat_14, 0)
+        self.hint.set_style_text_color(lv.color_hex(0xFFF9E6), 0)
+        self.hint.set_style_bg_color(lv.color_hex(0x321732), 0)
+        self.hint.set_style_bg_opa(235, 0)
+        self.hint.set_style_pad_all(5, 0)
+        self.hint.set_style_radius(5, 0)
+        self.hint.align(lv.ALIGN.CENTER, 0, self.H // 5)
+        self.hint.remove_flag(lv.obj.FLAG.CLICKABLE)
+        self.held = False
         self.field = self.target(0, 0, self.W, self.H, self.press)
+        for event in (lv.EVENT.RELEASED, lv.EVENT.PRESS_LOST):
+            self.field.add_event_cb(self.release, event, None)
         self.audio_target = self.target(0, 0, self.corner, self.corner, self.next_mode)
         self.action_target = self.target(
             self.W - self.pause_size, 0, self.pause_size, self.pause_size, self.action_press
@@ -208,8 +225,15 @@ class FlyingPig(Activity):
         self.last_state = None
         self.draw()
         from flying_pig_presents import Presents
-        self.intro = Presents(self.screen, APP, self.W, self.H)
+        # While the logo covers the controls every touch belongs to the field.
+        self.audio_target.remove_flag(lv.obj.FLAG.CLICKABLE)
+        self.action_target.remove_flag(lv.obj.FLAG.CLICKABLE)
+        self.intro = Presents(self.screen, APP, self.W, self.H, self.enable_controls)
         self.setContentView(self.screen)
+
+    def enable_controls(self):
+        self.audio_target.add_flag(lv.obj.FLAG.CLICKABLE)
+        self.action_target.add_flag(lv.obj.FLAG.CLICKABLE)
 
     def prepare_scene(self):
         # Keep the compact artwork as a fallback for other dimensions,
@@ -295,20 +319,27 @@ class FlyingPig(Activity):
         elif g.state != PAUSED or time.ticks_diff(time.ticks_ms(), self.paused_at) >= 300:
             self.finish()
 
+    def release(self, event):
+        self.held = False
+
     def press(self, event):
         self.intro.dismiss()
         before = self.game.state
         if before == OVER and time.ticks_diff(time.ticks_ms(), self.ended) < 350:
             return
         self.game.tap()
+        self.held = before != PAUSED
         if before != FLYING:
             # Switch the display to the playfield immediately. Audio setup
             # and file I/O must not consume the first physics interval.
             self.draw()
             if before == OVER:
                 self.audio.stop()
-            self.audio.start()
-        if before != PAUSED:
+            # Return to LVGL before opening files or powering up the codec.
+            self.start_audio = before == READY
+            if not self.start_audio:
+                self.audio.start()
+        if before != PAUSED and not self.start_audio:
             self.audio.effect("flap")
         if before != FLYING:
             self.last = time.ticks_ms()
@@ -321,12 +352,19 @@ class FlyingPig(Activity):
         if state != self.last_state:
             self.last_state = state
             self.overlay()
-        phase = (g.cleared // 6) % 3
-        if phase != self.sky_phase:
-            name = self.sky_prefix + str(phase)
-            if phase == 0 or name in self.art.cache:
-                self.sky.at(name, mid, 80, self.sky_scale)
-            self.sky_phase = phase
+        step = g.sky_step()
+        if step != self.sky_phase:
+            # Blend two cached images in LVGL, with no extra framebuffer.
+            phase, mix = divmod(step, 48)
+            source = self.skies[min(phase, len(self.skies) - 1)]
+            target = self.skies[min((phase + 1) % 3, len(self.skies) - 1)]
+            self.sky.at(source, mid, 80, self.sky_scale)
+            if mix and source != target:
+                self.sky_overlay.at(target, mid, 80, self.sky_scale)
+                self.sky_overlay.image.set_style_image_opa(mix * 255 // 48, 0)
+            else:
+                self.sky_overlay.hide()
+            self.sky_phase = step
         if state == READY:
             bounce = abs((self.idle // 90) % 12 - 6) * 0.75
             self.pig.at("pig%d" % ((0, 1, 2, 1)[(self.idle // 125) % 4]), mid, 69 + bounce, 1.35)
@@ -339,6 +377,10 @@ class FlyingPig(Activity):
         if state == PAUSED:
             return
         if state == FLYING:
+            if g.takeoff and g.elapsed >= HOVER_AT and not g.resume_ms:
+                self.hint.remove_flag(lv.obj.FLAG.HIDDEN)
+            elif not self.hint.has_flag(lv.obj.FLAG.HIDDEN):
+                self.hint.add_flag(lv.obj.FLAG.HIDDEN)
             if g.resume_ms:
                 self.title.at("ready", mid, 40, 1.3)
             else:
@@ -357,7 +399,9 @@ class FlyingPig(Activity):
                 bolt.hide()
             else:
                 bolt.at("bolt", x, y, scale)
-        flap = 2 if g.vy < -40 else (1 if g.vy < 40 else 0)
+        flap = 2 if g.vy < -12 else (1 if g.vy < 12 else 0)
+        if self.held or (g.takeoff and g.vy == 0):
+            flap = (0, 1, 2, 1)[(time.ticks_ms() // 125) % 4]
         self.pig.at("pig%d" % flap, g.x - 4 * scale, g.y, scale)
         for i, s in enumerate(self.sparkles):
             phase = (g.elapsed // 30 + 4 * i) % 12
@@ -395,6 +439,13 @@ class FlyingPig(Activity):
         self.exit_target.remove_flag(lv.obj.FLAG.CLICKABLE)
         self.exit_target.add_flag(lv.obj.FLAG.HIDDEN)
         self.exit_button.hide()
+        if state != FLYING:
+            self.held = False
+            self.start_audio = False
+        self.hint.add_flag(lv.obj.FLAG.HIDDEN)
+        side = self.pause_size if state == FLYING else self.corner
+        self.action_target.set_pos(self.W - side, 0)
+        self.action_target.set_size(side, side)
         if state == FLYING:
             self.action.at("pause", self.width - 18, 18, 1.55)
         else:
@@ -447,7 +498,8 @@ class FlyingPig(Activity):
     def advance(self, dt):
         g = self.game
         bolts, cleared = g.bolts, g.cleared
-        g.advance(dt)
+        if g.advance(dt, self.held):
+            self.audio.effect("flap")
         if g.state == FLYING:
             if g.bolts != bolts:
                 self.audio.effect("pickup")
@@ -468,6 +520,11 @@ class FlyingPig(Activity):
                 self.draw()
             else:
                 self.advance(dt)
+                if self.start_audio:
+                    self.start_audio = False
+                    self.audio.start()
+                    self.audio.effect("flap")
+                    self.last = time.ticks_ms()
 
     def onResume(self, screen):
         super().onResume(screen)
@@ -481,6 +538,7 @@ class FlyingPig(Activity):
         if self.timer:
             self.timer.delete()
             self.timer = None
+        self.start_audio = False
         self.game.pause()
         self.audio.stop()
         super().onPause(screen)
