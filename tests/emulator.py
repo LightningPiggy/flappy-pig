@@ -66,8 +66,7 @@ assert mpos.AppManager.start_app(APP)
 a = mpos.ui.view.screen_stack[-1][0]
 mpos.wait_for_render(iterations=3)
 mpos.capture_screenshot("%dx%d-presents.raw" % (w, h))
-a.intro.dismiss()
-from orchard import FLYING, READY, PAUSED, OVER
+from orchard import HOVER_AT, LIFT, FLYING, READY, PAUSED, OVER
 import flight_audio
 
 original_track = flight_audio._track
@@ -83,8 +82,33 @@ flight_audio._track = observed_track
 print("SAMPLES", len(a.audio.buffer))
 assert len(a.audio.buffer) == 256
 
-mpos.wait_for_render(iterations=35)
 g = a.game
+assert a.intro.panel is not None
+if sys.argv[3] == "play":
+    from mpos.ui import testing as t
+    mpos.wait_for_render(iterations=24)
+    t._ensure_touch_indev()
+    # Start on the logo, including over the hidden close button.
+    t._touch_x, t._touch_y = (w - 24, 24) if w >= 320 else (w // 2, h // 2)
+    t._touch_pressed = True
+    t._touch_indev.read()
+
+    assert a.intro.panel is None and g.state == FLYING and a.held
+    assert a.start_audio and not started
+    mpos.wait_for_render(iterations=6)
+    assert a.held and g.elapsed > 0 and started == ["music", "flap"]
+    t._touch_pressed = False
+    t._touch_indev.read()
+    assert not a.held
+    a.audio.stop()
+    started.clear()
+    g.ready()
+    a.draw()
+    print("SPLASH TAKEOFF OK")
+else:
+    mpos.wait_for_render(iterations=50)
+mpos.wait_for_render(iterations=35)
+assert a.intro.panel is None
 assert g.state == READY and a.timer is not None
 assert lv.screen_active() == a.screen
 assert a.version.get_text() == "v" + mpos.AppManager.get(APP).version
@@ -194,7 +218,7 @@ else:
     a.timer.pause()
     assert g.resume_ms and a.mode == "effects"
     click(12, 12)
-    assert g.vy == -118 and g.resume_ms == 0 and a.mode == "effects"
+    assert -LIFT <= g.vy <= 0 and g.flap_until > g.elapsed and g.resume_ms == 0 and a.mode == "effects"
     assert mpos.SharedPreferences(APP).get_string("sound") == "effects"
     click(w - 60, 30)
     assert g.state == PAUSED
@@ -210,15 +234,26 @@ else:
     g.seed = 6
     g.ready()
     click()
+    a.tick(None)  # The live timer is paused for this replay.
     frames = 0
     looped = False
     pos = 0
     captures = ["day", "dusk", "night"]
+    last_snap = 0
+    fades = set()
     while g.cleared < 13:
         current = min((gate for gate in g.gates if not gate[4]), key=lambda gate: gate[0])
-        if g.vy >= 0 and g.y >= current[1] + 6:
+        if (g.takeoff and g.elapsed >= HOVER_AT) or (g.vy >= 0 and g.y >= current[1] + 6):
             g.tap()
         a.advance(20)
+        if a.sky_phase % 48:
+            assert a.sky_overlay.name == a.skies[(a.sky_phase // 48 + 1) % 3]
+            fades.add(a.sky_phase)
+            if a.sky_phase in (24, 72) and w == 800 and a.sky_phase != last_snap:
+                last_snap = a.sky_phase
+                snap("fade%d" % last_snap)
+        else:
+            assert a.sky_overlay.name is None
         # Simulate one 16 ms audio block per step, including an end-of-file wrap.
         a.audio._write()
         looped |= a.audio.music.tell() < pos
@@ -229,6 +264,7 @@ else:
             if not current[4] and (current[0] - g.x) / g.spacing <= 0.37:
                 snap(captures.pop(0))
     assert g.score == 26 and not captures and looped
+    assert len(fades) >= 90
     assert set(a.art.cache) == cached
     print("GRAPHICS OK", a.sky.zoom, a.obstacles[0][0].zoom)
     assert started.count("point") == 13 and started.count("pickup") == 13
@@ -254,6 +290,16 @@ else:
     click()
     assert g.state == FLYING and not old_sink.active
     assert started[-2:] == ["music", "flap"] and a.audio.music
+    assert not a.held
+    for _ in range(15):
+        a.advance(100)
+    assert g.state == FLYING and g.takeoff and g.elapsed == HOVER_AT
+    assert not a.hint.has_flag(lv.obj.FLAG.HIDDEN)
+    snap("flap")
+    click()
+    assert not g.takeoff
+    a.advance(20)
+    assert a.hint.has_flag(lv.obj.FLAG.HIDDEN)
     while g.state == FLYING:
         a.advance(20)
     assert g.state == OVER and started.count("crash") == 2
@@ -272,11 +318,35 @@ else:
     time.sleep_ms(370)
     click()
     assert g.state == FLYING and g.score == 0 and g.cleared == 0
+    from mpos.ui import testing as t
+    t._touch_x, t._touch_y = w // 2, h // 2
+    t._touch_pressed = True
+    t._touch_indev.read()
+    assert a.held
+    for _ in range(26):
+        a.advance(100)
+    assert g.cleared == 1 and g.state == FLYING
+    for _ in range(35):
+        a.advance(100)
+    assert g.cleared == 3 and g.state == FLYING
+    snap("hold-three")
+    t._touch_pressed = False
+    t._touch_indev.read()
+    assert not a.held
     while g.state == FLYING:
         a.advance(20)
     a.draw()
     assert mpos.SharedPreferences(APP).get_int("best", 0) == a.best
     assert len(started) == muted
+    time.sleep_ms(370)
+    for frame in range(245):
+        if frame % 40 == 0:
+            click()
+        a.advance(25)
+    assert g.cleared == 3 and g.state == FLYING
+    snap("tap-three")
+    while g.state == FLYING:
+        a.advance(20)
     time.sleep_ms(370)
     click(round(a.exit_x * a.unit), round(103 * a.unit))
     assert a.timer is None

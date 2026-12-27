@@ -517,7 +517,7 @@ def pack():
     assets["paused"] = halo(letters("PAUSED", 2, 1), width=2, shadow=2)
     assets["best"] = halo(letters("BEST", 1, 1, True), shadow=1)
     assets["points"] = halo(letters("SCORE", 1, 1), shadow=1)
-    assets["play"] = button("TAP TO FLY")
+    assets["play"] = button("HOLD TO FLY")
     assets["resume"] = button("RESUME", 56)
     assets["retry"] = button("RETRY", 56)
     assets["exit"] = button("EXIT", 40, True)

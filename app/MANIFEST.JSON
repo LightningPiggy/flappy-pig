@@ -1,10 +1,10 @@
 {
   "name": "Flappy Pig",
   "publisher": "Lightning Piggy",
-  "short_description": "Tap to fly through the orchard and catch lightning bolts.",
+  "short_description": "Hold to climb or tap to fly through the orchard and catch lightning bolts.",
   "long_description": "Fly through apple crates from dawn to dusk. Each gap earns a point, each bolt a bonus. Fly with music and effects, effects alone, or in silence. Beat your best score offline.",
   "fullname": "com.lightningpiggy.flyingpig",
-  "version": "1.1.4",
+  "version": "1.1.8",
   "category": "game",
   "activities": [
     {
